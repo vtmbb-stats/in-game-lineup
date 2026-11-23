@@ -1038,6 +1038,41 @@
             }, [events]);
             const unseen = built.review.unseenShots, unplaced = built.review.unplacedSubs, unknown = built.review.unknownPoss;
             const name = (id) => roster.find(p => p.id === id)?.name || `#${id}`;
+            // Where to look in the game script or video: the period, the plays logged just before and after,
+            // and the nearest subs with a known time on either side (all within the same period).
+            const timedSub = (x) => x.type === 'sub' && !x.needsPlacement && x.clock !== null && x.clock !== undefined;
+            const whereToLook = (e) => {
+                const i = events.findIndex(x => x.id === e.id);
+                if (i < 0) return null;
+                let period = '', before = null, after = null, subBefore = null, subAfter = null;
+                for (let j = i - 1; j >= 0; j--) {
+                    const x = events[j];
+                    if (!before && x.type !== 'sub') before = x;
+                    if (!subBefore && timedSub(x)) subBefore = x;
+                    if (x.type === 'period_start') { period = x.label || ''; break; }
+                }
+                for (let j = i + 1; j < events.length; j++) {
+                    const x = events[j];
+                    if (!after && x.type !== 'sub') after = x;
+                    if (!subAfter && timedSub(x)) subAfter = x;
+                    if (x.type === 'period_end' || x.type === 'period_start') break;
+                }
+                return { period, before, after, subBefore, subAfter };
+            };
+            const subText = (s) => describe(s).replace(' Sub: ', ' (') + ')';
+            const WhereToLook = ({ e }) => {
+                const w = whereToLook(e);
+                if (!w) return null;
+                return (
+                    <div className="text-xs text-gray-600 mt-1 space-y-0.5">
+                        {w.period && <div><span className="font-semibold">Period:</span> {w.period}</div>}
+                        <div><span className="font-semibold">Play before:</span> {w.before ? describe(w.before) : 'none'}</div>
+                        <div><span className="font-semibold">Play after:</span> {w.after ? describe(w.after) : 'nothing logged yet'}</div>
+                        <div><span className="font-semibold">Last sub before:</span> {w.subBefore ? subText(w.subBefore) : 'none this period (look after the start of the period)'}</div>
+                        {w.subAfter && <div><span className="font-semibold">Next sub after:</span> {subText(w.subAfter)}</div>}
+                    </div>
+                );
+            };
             if (filling) return <FillPossession ph={filling} events={events} roster={roster} opponent={opponent} describe={describe}
                 onCancel={() => setFilling(null)} onSave={(parts) => { resolveUnknown(filling.id, parts); setFilling(null); }} />;
             if (placingShot) {
@@ -1045,7 +1080,7 @@
                 const geo = s.x !== null && s.x !== undefined ? (C.isThree(s.x, s.y) ? 3 : 2) : null;
                 return (
                     <Modal title="Where was this shot taken?" onClose={() => setPlacingShot(null)} wide>
-                        <p className="mb-3">{describe(s)}</p>
+                        <div className="mb-3">{describe(s)}<WhereToLook e={s} /></div>
                         <div style={{ maxWidth: 560 }}>
                             <Court orientation={courtSide} depth={COURT_DEPTH} style={{ maxHeight: "60vh", width: "auto", margin: "0 auto" }} onPick={(x, y) => patchEvent(s.id, { x, y })} marker={s.x !== null && s.x !== undefined ? { x: s.x, y: s.y } : null} />
                         </div>
@@ -1069,6 +1104,7 @@
                 const choices = before.filter(e => e.seq > (periodStart?.seq ?? 0));
                 return (
                     <Modal title={`When did ${(sub.in || []).map(name).join(', ')} come in?`} onClose={() => setPlacingSub(null)} wide>
+                        <div className="text-sm mb-3 p-2 rounded bg-gray-50 border border-gray-200">Where it was entered:<WhereToLook e={sub} /></div>
                         <p className="text-sm text-gray-600 mb-3">Pick the first play he was on the floor for. Plays from that point on will be credited to the corrected lineup.</p>
                         <div className="max-h-72 overflow-y-auto border border-gray-200 rounded mb-4">
                             {choices.map(e => (
@@ -1106,11 +1142,9 @@
                             <h4 className="font-semibold mb-2">Possessions to fill in ({unknown.length})</h4>
                             <ul className="divide-y divide-gray-100 border border-gray-200 rounded">
                                 {unknown.map(e => {
-                                    const i = events.findIndex(x => x.id === e.id);
-                                    const prev = events.slice(0, i).reverse().find(x => x.type !== 'sub');
                                     return (
                                         <li key={e.id} className="flex justify-between items-center gap-3 px-3 py-2 text-sm">
-                                            <span>{describe(e).replace(/: fill in from Review$/, '')}{prev && <span className="text-gray-500"> · after: {describe(prev)}</span>}</span>
+                                            <div>{describe(e).replace(/: fill in from Review$/, '')}<WhereToLook e={e} /></div>
                                             <button className="btn bg-amber-600 text-white shrink-0" onClick={() => setFilling(e)}>Fill in</button>
                                         </li>
                                     );
@@ -1123,9 +1157,9 @@
                             <h4 className="font-semibold mb-2">Subs to place ({unplaced.length})</h4>
                             <ul className="divide-y divide-gray-100 border border-gray-200 rounded">
                                 {unplaced.map(s => (
-                                    <li key={s.id} className="flex justify-between items-center px-3 py-2 text-sm">
-                                        {describe(s)}
-                                        <button className="btn bg-amber-600 text-white" onClick={() => setPlacingSub({ sub: s, before: null, clock: '' })}>Place</button>
+                                    <li key={s.id} className="flex justify-between items-center gap-3 px-3 py-2 text-sm">
+                                        <div>{describe(s)}<WhereToLook e={s} /></div>
+                                        <button className="btn bg-amber-600 text-white shrink-0" onClick={() => setPlacingSub({ sub: s, before: null, clock: '' })}>Place</button>
                                     </li>
                                 ))}
                             </ul>
@@ -1136,9 +1170,9 @@
                             <h4 className="font-semibold mb-2">Shots without a spot ({unseen.length})</h4>
                             <ul className="divide-y divide-gray-100 border border-gray-200 rounded">
                                 {unseen.map(s => (
-                                    <li key={s.id} className="flex justify-between items-center px-3 py-2 text-sm">
-                                        {describe(s)}
-                                        <button className="btn bg-amber-600 text-white" onClick={() => setPlacingShot(s)}>Mark spot</button>
+                                    <li key={s.id} className="flex justify-between items-center gap-3 px-3 py-2 text-sm">
+                                        <div>{describe(s)}<WhereToLook e={s} /></div>
+                                        <button className="btn bg-amber-600 text-white shrink-0" onClick={() => setPlacingShot(s)}>Mark spot</button>
                                     </li>
                                 ))}
                             </ul>
