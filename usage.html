@@ -44,6 +44,25 @@
         });
       }, [player, sg.selected, sg.filters.includeGarbageTime, roster]);
 
+      // Game-by-game sorting. Starts in date order; games he didn't play (or that weren't tracked) stay at the bottom.
+      const [gSort, setGSort] = useState({ key: 'date', dir: 'asc' });
+      const onGSort = (key) => setGSort(s => s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'date' ? 'asc' : 'desc' });
+      const sortedGames = useMemo(() => {
+        const sign = gSort.dir === 'desc' ? -1 : 1;
+        return [...games].sort((a, b) => {
+          if (gSort.key === 'date') return sign * a.g.date.localeCompare(b.g.date);
+          const ar = a.tracked && a.r, br = b.tracked && b.r;
+          if (!ar || !br) return ar ? -1 : br ? 1 : a.g.date.localeCompare(b.g.date);
+          const av = ar[gSort.key] ?? -1, bv = br[gSort.key] ?? -1;
+          return av === bv ? a.g.date.localeCompare(b.g.date) : sign * (av - bv);
+        });
+      }, [games, gSort]);
+      const GTh = ({ k, label, left }) => (
+        <th className={`${th} cursor-pointer select-none ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'} ${left ? '!text-left' : ''} ${gSort.key === k ? 'font-bold' : ''}`} onClick={() => onGSort(k)}>
+          {label}{gSort.key === k ? (gSort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
+        </th>
+      );
+
       const textMain = darkMode ? 'text-white' : 'text-gray-900';
       const th = `text-right p-2 text-xs uppercase tracking-wide ${darkMode ? 'text-gray-300' : 'text-gray-600'}`;
       const td = `text-right p-2 ${darkMode ? 'text-white' : 'text-gray-900'}`;
@@ -75,11 +94,11 @@
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm" style={{ fontVariantNumeric: 'tabular-nums' }}>
                       <thead><tr className={`border-b ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
-                        <th className={`${th} !text-left`}>Game</th><th className={th}>Min</th><th className={th}>+/-</th><th className={th}>Pts</th><th className={th}>FG</th>
-                        <th className={th}>3PT</th><th className={th}>FT</th><th className={th}>TO</th><th className={th}>USG%</th>
+                        <GTh k="date" label="Game" left /><GTh k="seconds" label="Min" /><GTh k="plusMinus" label="+/-" /><GTh k="pts" label="Pts" /><GTh k="fga" label="FG" />
+                        <GTh k="tpa" label="3PT" /><GTh k="fta" label="FT" /><GTh k="tov" label="TO" /><GTh k="usg" label="USG%" />
                       </tr></thead>
                       <tbody>
-                        {games.map(({ g, r, tracked }) => (
+                        {sortedGames.map(({ g, r, tracked }) => (
                           <tr key={g.date} className={`border-b ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
                             <td className={`${td} !text-left`}><a className="underline" href={`game.html#${g.date}`}>{g.displayName}</a>{g.exhibition ? ' (exh)' : ''}</td>
                             {!tracked ? <td className={`${td} !text-left`} colSpan={8}>Not tracked (before shot tracking)</td>

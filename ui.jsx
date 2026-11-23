@@ -347,16 +347,18 @@
         if (!usage.tracked) return <div className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>Usage needs shot tracking, which started with the 2026-27 season.</div>;
         const rows = usage.rows.filter(r => r.seconds >= minMinutes * 60);
         const sorted = [...rows].sort((a, b) => {
+            if (sort.key === 'name') { const c = String(a.name || '').localeCompare(String(b.name || '')); return sort.dir === 'desc' ? -c : c; }
             const av = a[sort.key] ?? -1, bv = b[sort.key] ?? -1;
             return sort.dir === 'desc' ? bv - av : av - bv;
         });
-        const onSort = (key) => setSort(s => ({ key, dir: s.key === key && s.dir === 'desc' ? 'asc' : 'desc' }));
+        // A new column starts high-to-low (names start A to Z); clicking it again flips the order.
+        const onSort = (key) => setSort(s => s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'name' ? 'asc' : 'desc' });
         const hidden = usage.rows.length - rows.length;
         return (
             <div className="overflow-x-auto">
                 <table className="w-full text-sm" style={{ fontVariantNumeric: 'tabular-nums' }}>
                     <thead><tr className={`border-b ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
-                        <th className={`${th} text-left cursor-default`}>Player</th>
+                        <th className={`${th} !text-left ${sort.key === 'name' ? 'font-bold' : ''}`} onClick={() => onSort('name')}>Player{sort.key === 'name' ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}</th>
                         {USAGE_COLUMNS.map(c => <th key={c.key} className={`${th} ${sort.key === c.key ? 'font-bold' : ''}`} onClick={() => onSort(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}</th>)}
                     </tr></thead>
                     <tbody>
