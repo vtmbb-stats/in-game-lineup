@@ -14,6 +14,7 @@ the game on a laptop; the dashboards update live from a shared Firebase database
 | `combinations.html` | Combinations | Any 2-, 3- or 4-man group (with "must include" players), plus guard pairs and big pairs |
 | `shots.html` | Shot Charts | Shot chart + zone table for any range of games, by player, 2s/3s, makes/misses |
 | `usage.html` | Usage | Usage table for any range of games; click a player for game-by-game numbers |
+| `onoff.html` | On/Off | The team's score with each player on the floor vs on the bench, for any range of games (bench time counts only games he played in) |
 
 The multi-game pages share one filter bar (season, from/to, exhibitions, garbage time, losses, high-major, ACC).
 Exhibitions switch on automatically until a regular-season game has been tracked.

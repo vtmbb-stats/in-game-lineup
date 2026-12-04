@@ -250,6 +250,32 @@
         return { rows, team: { ...team, mp: teamMP }, tracked };
     };
 
-    Object.assign(C, { sortEvents, STANDARD_PERIODS, periodLabelOf, clockText, isThree, BASKET, ARC_R, CORNER_X, CORNER_Y,
+    // On/off: how the team did with each player on the floor vs on the bench.
+    // Bench time counts only games the player played in (segments need a `date`).
+    const onOffRows = (segments, roster) => {
+        const blank = () => ({ seconds: 0, pf: 0, pa: 0, poss: 0, oposs: 0 });
+        const add = (a, s) => {
+            a.seconds += s.seconds || 0;
+            a.pf += s.endScore.vt - s.startScore.vt; a.pa += s.endScore.opp - s.startScore.opp;
+            a.poss += s.stats?.vt?.possessions || 0; a.oposs += s.stats?.opponent?.possessions || 0;
+        };
+        const played = {};
+        segments.forEach(s => s.lineup.forEach(id => { (played[id] || (played[id] = new Set())).add(s.date); }));
+        const finish = (a) => {
+            const margin = a.pf - a.pa, mp = a.seconds / 60;
+            return { ...a, mp, margin, per40: mp > 0 ? margin / mp * 40 : null };
+        };
+        return Object.entries(played).map(([id, dates]) => {
+            const on = blank(), off = blank();
+            segments.forEach(s => { if (dates.has(s.date)) add(s.lineup.includes(+id) ? on : off, s); });
+            const o = finish(on), f = finish(off);
+            return {
+                id: +id, name: roster.find(r => r.id === +id)?.name || `#${id}`, games: dates.size, on: o, off: f,
+                diff: o.per40 !== null && f.per40 !== null ? o.per40 - f.per40 : null
+            };
+        }).sort((a, b) => roster.findIndex(r => r.id === a.id) - roster.findIndex(r => r.id === b.id));
+    };
+
+    Object.assign(C, { onOffRows, sortEvents, STANDARD_PERIODS, periodLabelOf, clockText, isThree, BASKET, ARC_R, CORNER_X, CORNER_Y,
         buildPlayLog, buildGame, dataPath, usageRows, ZONES, shotZone, zoneSummary });
 })();

@@ -11,7 +11,8 @@
         ['display.html', 'Lineups'],
         ['combinations.html', 'Combinations'],
         ['shots.html', 'Shot Charts'],
-        ['usage.html', 'Usage']
+        ['usage.html', 'Usage'],
+        ['onoff.html', 'On/Off']
     ];
 
     const Nav = ({ current, darkMode }) => (

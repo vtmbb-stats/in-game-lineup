@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>VT Basketball On/Off</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="firebase.js"></script>
+  <script src="config.js"></script>
+  <script src="lineup-core.js"></script>
+  <script src="play-log.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+  <script type="text/babel" src="ui.jsx"></script>
+
+  <script type="text/babel">
+    const { useState, useMemo } = React;
+    const C = window.LineupCore;
+    const { PageHeader, RangeFilters, Card, Select, Warnings, useSeasonGames, collectSelected } = window.UI;
+
+    // Sort keys: a path into the row ('on.margin', 'diff', ...) or 'name' for roster order.
+    const get = (r, key) => key.split('.').reduce((o, k) => (o ? o[k] : null), r);
+
+    const OnOffPage = () => {
+      const [darkMode, setDarkMode] = useState(true);
+      const sg = useSeasonGames();
+      const [minMinutes, setMinMinutes] = useState('10');
+      const [sort, setSort] = useState({ key: 'name', dir: 'asc' });
+      const roster = sg.roster;
+
+      const { segments, warnings } = useMemo(() => collectSelected(sg), [sg.selected, sg.filters.includeGarbageTime]);
+      const rows = useMemo(() => C.onOffRows(segments, roster), [segments, roster]);
+
+      const shown = useMemo(() => {
+        const list = rows.filter(r => r.on.mp >= +minMinutes);
+        if (sort.key === 'name') return sort.dir === 'asc' ? list : [...list].reverse();
+        const sign = sort.dir === 'desc' ? -1 : 1;
+        return [...list].sort((a, b) => {
+          const av = get(a, sort.key), bv = get(b, sort.key);
+          if (av === null || bv === null) return av === null ? 1 : -1;
+          return sign * (av - bv);
+        });
+      }, [rows, minMinutes, sort]);
+
+      const onSort = (key) => setSort(s => s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'name' ? 'asc' : 'desc' });
+
+      const textMain = darkMode ? 'text-white' : 'text-gray-900';
+      const line = darkMode ? 'border-gray-700' : 'border-gray-200';
+      const th = `text-right p-2 text-xs uppercase tracking-wide ${darkMode ? 'text-gray-300' : 'text-gray-600'}`;
+      const td = `text-right p-2 ${textMain}`;
+      const good = darkMode ? 'text-green-400' : 'text-green-700';
+      const bad = darkMode ? 'text-red-400' : 'text-red-700';
+      const tone = (v) => (v === null || Math.abs(v) < 0.05 ? '' : v > 0 ? good : bad);
+      const pm = (v) => (v === null ? '—' : v > 0 ? `+${v}` : `${v}`);
+      const pm1 = (v) => (v === null ? '—' : v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1));
+
+      const Th = ({ k, label, left, className = '' }) => (
+        <th className={`${th} cursor-pointer select-none ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'} ${left ? '!text-left' : ''} ${sort.key === k ? 'font-bold' : ''} ${className}`} onClick={() => onSort(k)}>
+          {label}{sort.key === k ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
+        </th>
+      );
+      const Side = ({ a }) => (<>
+        <td className={`${td} border-l ${line}`}>{Math.round(a.mp)}</td>
+        <td className={td}>{a.pf}–{a.pa}</td>
+        <td className={`${td} ${tone(a.margin)}`}>{pm(a.margin)}</td>
+        <td className={`${td} font-semibold ${tone(a.per40)}`}>{pm1(a.per40)}</td>
+      </>);
+
+      return (
+        <div className={`min-h-screen ${darkMode ? 'bg-gray-900' : 'bg-gray-100'}`}>
+          <PageHeader title="On/Off" current="onoff.html" darkMode={darkMode} setDarkMode={setDarkMode}>
+            <RangeFilters sg={sg} darkMode={darkMode} />
+          </PageHeader>
+
+          {sg.loading ? (
+            <div className={`flex justify-center items-center h-64 text-xl ${textMain}`}>Loading games…</div>
+          ) : (
+            <div className="p-4 grid gap-4">
+              <Warnings warnings={warnings} darkMode={darkMode} />
+              <Card darkMode={darkMode} title="The team with each player on the floor and on the bench" right={<div className="flex items-center gap-3">
+                <span>Click a column to sort</span>
+                <Select label="Min. minutes on" value={minMinutes} onChange={setMinMinutes} darkMode={darkMode}>
+                  {['0', '5', '10', '20', '40', '100'].map(m => <option key={m} value={m}>{m}</option>)}
+                </Select>
+              </div>}>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    <thead>
+                      <tr>
+                        <th colSpan={2}></th>
+                        <th colSpan={4} className={`${th} !text-center border-l ${line}`}>On the floor</th>
+                        <th colSpan={4} className={`${th} !text-center border-l ${line}`}>On the bench</th>
+                        <th className={`border-l ${line}`}></th>
+                      </tr>
+                      <tr className={`border-b ${line}`}>
+                        <Th k="name" label="Player" left /><Th k="games" label="G" />
+                        <Th k="on.mp" label="Min" className={`border-l ${line}`} /><Th k="on.pf" label="Score" /><Th k="on.margin" label="+/-" /><Th k="on.per40" label="Per 40" />
+                        <Th k="off.mp" label="Min" className={`border-l ${line}`} /><Th k="off.pf" label="Score" /><Th k="off.margin" label="+/-" /><Th k="off.per40" label="Per 40" />
+                        <Th k="diff" label="Difference" className={`border-l ${line}`} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map(r => (
+                        <tr key={r.id} className={`border-b ${line}`}>
+                          <td className={`${td} !text-left whitespace-nowrap`}>#{r.id} {r.name}</td>
+                          <td className={td}>{r.games}</td>
+                          <Side a={r.on} /><Side a={r.off} />
+                          <td className={`${td} font-bold border-l ${line} ${tone(r.diff)}`}>{pm1(r.diff)}</td>
+                        </tr>
+                      ))}
+                      {!shown.length && <tr><td colSpan={11} className={`${td} !text-left`}>No players in the selected games.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+                <p className={`mt-3 text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                  Score and +/- are the team's while he was on the floor or on the bench. "Per 40" is that +/- over a full 40 minutes.
+                  "Difference" is on-the-floor per 40 minus on-the-bench per 40. Bench time counts only games he played in.
+                </p>
+              </Card>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<OnOffPage />);
+  </script>
+</body>
+</html>
