@@ -202,36 +202,63 @@
             const x = Math.max(0, Math.min(50, p.x)), y = Math.max(0, Math.min(D, p.y));
             onPick(Math.round(x * 10) / 10, Math.round(y * 10) / 10);
         };
+        // Drawn to scale from the 2026-27 NCAA men's rules (Rule 1 and its court diagrams). Every line is 2 inches wide
+        // and sits on the side the rules measure to: the court (94 x 50) is measured to the INSIDE of the boundary lines,
+        // so they lie outside 0-50; the lane (12 ft) and the free-throw semicircle (6 ft) to their outside edges; the
+        // three-point line to its outside edge; the restricted-area arc (4 ft) to its inside edge.
         const C = window.LineupCore;
-        const arcStart = C.CORNER_Y;
-        const threePath = `M ${25 - C.CORNER_X} 0 L ${25 - C.CORNER_X} ${arcStart} A ${C.ARC_R} ${C.ARC_R} 0 0 0 ${25 + C.CORNER_X} ${arcStart} L ${25 + C.CORNER_X} 0`;
+        const LW = 2 / 12, h = LW / 2;               // line width (ft) and half of it
+        const B = C.BASKET;                           // ring centre: 63" from the end line
+        const H = Math.min(47, D);
+        const r3 = C.ARC_R - h, x3 = C.CORNER_X - h;  // centre of the 3-pt line
+        const y3 = B.y + Math.sqrt(r3 * r3 - x3 * x3);
+        const threePath = `M ${B.x - x3} 0 L ${B.x - x3} ${y3} A ${r3} ${r3} 0 0 0 ${B.x + x3} ${y3} L ${B.x + x3} 0`;
+        const rr = 4 + h;                             // restricted arc, inside edge 4 ft; straight back to the backboard face
+        const raPath = `M ${B.x - rr} 4 L ${B.x - rr} ${B.y} A ${rr} ${rr} 0 0 0 ${B.x + rr} ${B.y} L ${B.x + rr} 4`;
+        const ftR = 6 - h;                            // free-throw semicircle: outside radius 6 ft, on the far edge of the FT line
+        const ink = { fill: line, stroke: 'none' };
         return (
             <svg ref={ref} viewBox={viewBox} className={className} onClick={click}
                 style={{ cursor: onPick ? 'crosshair' : 'default', display: 'block', width: '100%', height: 'auto', touchAction: 'manipulation', ...style }}
                 role={onPick ? 'button' : 'img'} aria-label={onPick ? 'Court: click where the shot was taken' : 'Shot chart'}>
                 <g ref={groupRef} transform={transform}>
-                <rect x="0" y="0" width="50" height={Math.min(47, D)} fill={floor} stroke={line} strokeWidth="0.2" />
-                <rect x="19" y="0" width="12" height="19" fill={paint} stroke={line} strokeWidth="0.2" />
-                {/* Free-throw circle: only the half outside the lane (our floor has no dashed half inside) */}
-                <path d="M 19 19 A 6 6 0 0 0 31 19" fill="none" stroke={line} strokeWidth="0.2" />
+                <rect x="0" y="0" width="50" height={H} fill={floor} />
+                {/* Lane: 12 ft wide to the outside of the lane lines; free-throw line's far edge 15 ft from the backboard face (19 ft from the end line) */}
+                <rect x="19" y="0" width="12" height="19" fill={paint} />
+                {/* Boundary lines (outside the playing court) */}
+                <rect x={-LW} y={-LW} width={50 + 2 * LW} height={LW} {...ink} />
+                <rect x={-LW} y="0" width={LW} height={H} {...ink} />
+                <rect x="50" y="0" width={LW} height={H} {...ink} />
+                {D >= 47 && <rect x={-LW} y={47 - h} width={50 + 2 * LW} height={LW} {...ink} />}
+                {/* Lane lines and free-throw line */}
+                <rect x="19" y="0" width={LW} height="19" {...ink} />
+                <rect x={31 - LW} y="0" width={LW} height="19" {...ink} />
+                <rect x="19" y={19 - LW} width="12" height={LW} {...ink} />
+                {/* Free-throw semicircle: only the half outside the lane (our floor has no dashed half inside) */}
+                <path d={`M ${25 - ftR} 19 A ${ftR} ${ftR} 0 0 0 ${25 + ftR} 19`} fill="none" stroke={line} strokeWidth={LW} />
                 {/* "ACC" across the lane just under the free-throw line, letter bottoms toward the line */}
                 <text x="25" y="17.4" textAnchor="middle" fontSize="3.6" fontWeight="800" letterSpacing="0.7"
                     fontFamily="'Arial Black', Arial, sans-serif" fill={line} opacity="0.45" style={{ pointerEvents: 'none', userSelect: 'none' }}>ACC</text>
-                {/* Lane hash marks (NCAA spacing): block at 7–8 ft from the baseline, marks at 11, 14 and 17 ft */}
+                {/* Lane-space marks, 8" deep outside the lane lines (rules diagram, from the end line): block 7-8 ft (12" wide),
+                    2" marks at 11, 14 and 17 ft. Plus the recommended 12" x 2" marks on the end line, 3 ft outside each lane line. */}
                 {[19, 31].map(lx => {
-                    const out = lx === 19 ? -0.6 : 0;
+                    const outX = lx === 19 ? lx - 8 / 12 : lx;
                     return (
-                        <g key={lx} fill={line}>
-                            <rect x={lx + out} y="7" width="0.6" height="1" />
-                            {[11, 14, 17].map(y => <rect key={y} x={lx + out} y={y - 0.08} width="0.6" height="0.16" />)}
+                        <g key={lx} {...ink}>
+                            <rect x={outX} y="7" width={8 / 12} height="1" />
+                            {[11, 14, 17].map(y => <rect key={y} x={outX} y={y} width={8 / 12} height={LW} />)}
+                            <rect x={lx === 19 ? 16 - LW : 34} y="0" width={LW} height="1" />
                         </g>
                     );
                 })}
-                <path d="M 21 5.25 A 4 4 0 0 0 29 5.25" fill="none" stroke={line} strokeWidth="0.2" />
-                <path d={threePath} fill="none" stroke={line} strokeWidth="0.25" />
-                <line x1="22" y1="4" x2="28" y2="4" stroke={line} strokeWidth="0.35" />
-                <circle cx="25" cy="5.25" r="0.75" fill="none" stroke={darkMode ? '#f08a4b' : '#c64600'} strokeWidth="0.25" />
-                {D >= 41 && <path d="M 19 47 A 6 6 0 0 1 31 47" fill="none" stroke={line} strokeWidth="0.2" />}
+                <path d={raPath} fill="none" stroke={line} strokeWidth={LW} />
+                <path d={threePath} fill="none" stroke={line} strokeWidth={LW} />
+                {D >= 41 && <path d={`M ${25 - ftR} 47 A ${ftR} ${ftR} 0 0 1 ${25 + ftR} 47`} fill="none" stroke={line} strokeWidth={LW} />}
+                {/* Backboard: 6 ft wide, face 4 ft from the end line (drawn 2" thick behind the face). Ring: 18" inside
+                    diameter, inside edge 6" from the backboard face, 5/8" metal; the bracket joins the two. */}
+                <rect x="22" y={4 - LW} width="6" height={LW} {...ink} />
+                <rect x={B.x - 0.2} y="4" width="0.4" height="0.5" {...ink} />
+                <circle cx={B.x} cy={B.y} r={0.75 + 0.625 / 24} fill="none" stroke={darkMode ? '#f08a4b' : '#c64600'} strokeWidth={0.625 / 12} />
                 {shots.filter(s => s.x !== null && s.x !== undefined && s.y <= D).map((s, i) => s.made
                     ? <circle key={s.key || i} cx={s.x} cy={s.y} r="0.7" fill="none" stroke={darkMode ? '#34c27a' : '#15913f'} strokeWidth="0.3"><title>{s.title || 'Make'}</title></circle>
                     : <g key={s.key || i} stroke={darkMode ? '#e66767' : '#e34948'} strokeWidth="0.3"><title>{s.title || 'Miss'}</title>

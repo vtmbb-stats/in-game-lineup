@@ -38,8 +38,9 @@
 
     // 3-point geometry (NCAA men): half court 50 ft wide, basket 5.25 ft from the baseline.
     const BASKET = { x: 25, y: 5.25 };
-    const ARC_R = 22.146;      // 22' 1.75"
-    const CORNER_X = 21.65;    // distance from basket centre to corner 3 line
+    // NCAA men's rules 1-7: 22' 1 3/4" from the centre of the basket to the OUTSIDE edge of the line, 21' 7 7/8" in the corners.
+    const ARC_R = (22 * 12 + 1.75) / 12;     // 22.1458 ft
+    const CORNER_X = (21 * 12 + 7.875) / 12; // 21.6563 ft
     const CORNER_Y = BASKET.y + Math.sqrt(ARC_R * ARC_R - CORNER_X * CORNER_X);
     const isThree = (x, y) => {
         if (x === null || x === undefined) return null;

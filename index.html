@@ -451,7 +451,7 @@
             const chooseShooter = (id) => {
                 if (flow?.k === 'vtShot') setFlow({ ...flow, shooter: id, step: 'result' });
                 else if (flow?.k === 'vtFT') setFlow({ ...flow, shooter: id, step: 'count' });
-                else if (flow?.k === 'vtTO') { commit({ type: 'to', team: 'vt', player: id, poss: 'vt' }); setFlow(null); }
+                else if (flow?.k === 'vtTO') { commit(id === 'team' ? { type: 'to', team: 'vt', poss: 'vt' } : { type: 'to', team: 'vt', player: id, poss: 'vt' }); setFlow(null); }
             };
             const shotResult = (made) => {
                 const f = flow;
@@ -529,7 +529,7 @@
                         ? `${who(e.shooter)} ${e.made ? 'made' : 'missed'} ${e.pts}${e.x === null || e.x === undefined ? ' (spot not seen)' : ''}${e.andOne ? ' + and-1' : ''}${reb(e)}`
                         : `${opponent} ${e.made ? 'made' : 'missed'}${e.made ? ' ' + e.pts : ''}${e.andOne ? ' + and-1' : ''}${reb(e)}`;
                     case 'ft': return `${e.team === 'vt' ? who(e.shooter) : opponent} FT ${e.idx} of ${e.of}${e.oneAndOne ? ' (1-and-1)' : ''}: ${e.made ? 'made' : 'missed'}${reb(e)}`;
-                    case 'to': return `${e.team === 'vt' ? 'VT turnover: ' + who(e.player) : opponent + ' turnover'}`;
+                    case 'to': return `${e.team === 'vt' ? 'VT turnover: ' + (e.player === undefined || e.player === null ? 'team' : who(e.player)) : opponent + ' turnover'}`;
                     case 'unknown': return `${e.team === 'vt' ? 'VT' : opponent} possession not seen${e.pts ? ` (${e.pts} point${e.pts > 1 ? 's' : ''} scored)` : ''}: fill in from Review`;
                     case 'expired': return `Time expired on ${e.team === 'vt' ? 'VT' : opponent}'s possession`;
                     case 'foul': return 'Foul on the floor';
@@ -588,6 +588,7 @@
                     if (f) {
                         const slot = '12345'.indexOf(k);
                         if ((f.step === 'shooter' || (f.k === 'vtTO' && f.step === 'player')) && slot >= 0 && lineupNow[slot] !== undefined) { chooseShooter(lineupNow[slot]); return; }
+                        if (f.k === 'vtTO' && f.step === 'player' && k === '0') { chooseShooter('team'); return; }
                         if (f.step === 'pts' && (k === '2' || k === '3')) { setFlow({ ...f, pts: +k, step: 'shooter' }); return; }
                         if (f.step === 'result' && (k === 'm' || k === 'x')) { shotResult(k === 'm'); return; }
                         if (f.step === 'count' && '123'.includes(k)) { ftCount(k === '1' ? '1and1' : +k); return; }
@@ -683,7 +684,7 @@
                     if (f.step === 'reb') return { title: `${last(f.shooter)} missed. Rebound?`, body: rebRow };
                     if (f.step === 'ballTo') return { title: 'No rebound. Whose ball?', body: ballRow };
                 }
-                if (f.k === 'vtTO') return { title: 'VT turnover. Who?', body: <div className="grid grid-cols-5 gap-2">{lineupNow.map((id, i) => playerBtn(id, i, chooseShooter))}</div> };
+                if (f.k === 'vtTO') return { title: 'VT turnover. Who?', body: <div className="grid gap-2"><div className="grid grid-cols-5 gap-2">{lineupNow.map((id, i) => playerBtn(id, i, chooseShooter))}</div>{row(<button className="btn bg-gray-200 text-gray-900" onClick={() => chooseShooter('team')}>Team (no player)<Key k="0" /></button>)}</div>, hint: 'Team turnover: for example a shot-clock or 5-second violation, or a lane violation with no one player to blame.' };
                 if (f.k === 'oppMiss') return f.step === 'reb' ? { title: `${opponent} missed. Rebound?`, body: rebRow } : { title: 'No rebound. Whose ball?', body: ballRow };
                 if (f.k === 'vtFT' || f.k === 'oppFT') {
                     const shooter = f.k === 'vtFT' ? (f.shooter !== undefined ? last(f.shooter) : null) : opponent;
