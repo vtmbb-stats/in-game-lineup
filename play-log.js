@@ -18,6 +18,7 @@
 //                                         pts (optional) = points scored on it, if known. Always ends that team's possession.
 //   foul         { }                    — (no longer logged) older 'foul on the floor' notes; ignored by all stats
 //   garbage      { clock }              — garbage time starts here
+//   media        { mark: 16|12|8|4 }    — media timeout (only used by the SUT sheet)
 //   adjust       { team, pts }          — manual score correction
 //   score_reset  { }                    — scoreboard back to 0-0 (exhibitions). Points before it still count
 //                                         toward +/- and lineup stats; only the displayed score restarts.
@@ -206,6 +207,49 @@
         return { segments, warnings, shots, score, displayScore, periodScores, possessions: poss, lineup, period, review, events };
     };
 
+    /**
+     * Stops and SUTs. A stop = an opponent possession that ends with no points (defensive rebound, turnover,
+     * ball out of bounds to VT, time expired). Three stops in a row = one SUT, then the count toward the next
+     * one starts over (six straight stops = two SUTs). Runs start fresh each period.
+     * A possession not seen, with no points entered, ends the run until it is filled in from Review.
+     */
+    const sutTracker = (rawEvents) => {
+        const list = [], byPeriod = {}, media = [], ends = [];
+        const score = { vt: 0, opp: 0 };
+        let period = 0, run = 0, total = 0, plays = [], last = null;
+        const ptsOf = (e) => (e.type === 'shot' && e.made ? e.pts : e.type === 'ft' && e.made ? 1 : e.type === 'unknown' ? e.pts || 0 : 0);
+        sortEvents(rawEvents).forEach(e => {
+            if (e.type === 'period_start') { period = e.period; run = 0; plays = []; last = null; byPeriod[period] = 0; return; }
+            if (e.type === 'period_end') { ends.push({ period, after: list.length, score: { ...score } }); return; }
+            if (e.type === 'media') { media.push({ period, mark: e.mark, after: list.length, score: { ...score } }); return; }
+            if (e.type === 'score_reset') { score.vt = 0; score.opp = 0; return; }
+            if (e.type === 'adjust') { score[e.team] += e.pts; return; }
+            if (!['shot', 'ft', 'to', 'expired', 'unknown'].includes(e.type)) return;
+            score[e.team] += ptsOf(e);
+            const ended = e.poss && !e.possVoid;
+            if (e.team === 'opp') {
+                plays.push(e);
+                // Technical free throws: "Didn't happen" was pressed and it was VT's ball, so they belong to no opponent possession.
+                if (e.possVoid && e.type === 'ft' && last === 'opp') plays = [];
+            }
+            if (!ended) return;
+            last = e.poss;
+            if (e.poss !== 'opp') return;
+            const pts = plays.reduce((a, p) => a + ptsOf(p), 0);
+            const unseen = plays.some(p => p.type === 'unknown' && (p.pts === undefined || p.pts === null));
+            const stop = pts === 0 && !unseen;
+            const item = { n: list.length + 1, period, stop, unseen, pts, plays, sut: null };
+            list.push(item);
+            plays = [];
+            run = stop ? run + 1 : 0;
+            if (run && run % 3 === 0) {
+                total++; byPeriod[period]++;
+                list.slice(-3).forEach(p => { p.sut = total; });
+            }
+        });
+        return { list, byPeriod, total, run, toward: run ? ((run - 1) % 3) + 1 : 0, media, ends };
+    };
+
     // Works for both formats. raw = events (format 2) or lineup-changes (format 1).
     const buildGame = (info, raw, roster, opts = {}) => {
         if (info?.format === 2) return buildPlayLog(info, raw, roster, opts);
@@ -278,5 +322,5 @@
     };
 
     Object.assign(C, { onOffRows, sortEvents, STANDARD_PERIODS, periodLabelOf, clockText, isThree, BASKET, ARC_R, CORNER_X, CORNER_Y,
-        buildPlayLog, buildGame, dataPath, usageRows, ZONES, shotZone, zoneSummary });
+        buildPlayLog, sutTracker, buildGame, dataPath, usageRows, ZONES, shotZone, zoneSummary });
 })();

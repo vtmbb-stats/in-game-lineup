@@ -9,6 +9,7 @@
     <script src="config.js"></script>
     <script src="lineup-core.js"></script>
     <script src="play-log.js"></script>
+    <script src="sut-sheet.js"></script>
     <style>
         kbd { font: 600 11px/1 ui-monospace, monospace; padding: 2px 5px; border-radius: 4px; border: 1px solid currentColor; opacity: .7; margin-left: 6px; }
         .btn { border-radius: 6px; padding: 8px 12px; font-weight: 600; font-size: 14px; transition: filter .1s; }
@@ -29,7 +30,7 @@
         const { useState, useEffect, useMemo, useRef, useCallback } = React;
         const C = window.LineupCore;
         const CFG = window.VT_CONFIG;
-        const { Court, TeamLogo, shotDepth } = window.UI;
+        const { Court, TeamLogo, SutTracker, shotDepth } = window.UI;
         const COURT_DEPTH = shotDepth([]); // baseline to a few feet past the top of the arc
 
         // Keep pages working offline (see sw.js).
@@ -225,6 +226,7 @@
             // ----- derived game state -----
             const built = useMemo(() => game ? C.buildPlayLog(game.info, game.events, roster, { current: true }) : null, [game, roster]);
             const events = built ? built.events : [];
+            const sut = useMemo(() => C.sutTracker(game?.events), [game]);
             const periodOpen = useMemo(() => {
                 const pe = [...events].reverse().find(e => e.type === 'period_start' || e.type === 'period_end');
                 return pe?.type === 'period_start' ? pe : null;
@@ -510,13 +512,34 @@
                 if (!canPlay) { needPeriod(); return; }
                 if (busy) { showToast('Finish the current entry first, or press Esc to cancel it.'); return; }
                 const e = commit({ type: 'unknown', team, poss: team });
-                setFlow({ k: 'afterUnknown', team, eventId: e.id, pts: 0 });
+                setFlow({ k: 'afterUnknown', team, eventId: e.id, pts: null });
             };
-            const unknownPts = (pts) => { patchEvent(flow.eventId, { pts: pts || null }); setFlow({ ...flow, pts }); };
+            const unknownPts = (pts) => { patchEvent(flow.eventId, { pts }); setFlow({ ...flow, pts }); };
             const simple = (ev) => {
                 if (!canPlay) { needPeriod(); return; }
                 if (busy) { showToast('Finish the current entry first, or press Esc to cancel it.'); return; }
                 commit(ev); setFlow(null);
+            };
+            // Media timeout for the SUT sheet. Takes the next one due this half (16, 12, 8, 4), skipping any
+            // that the last clock entered shows are already past.
+            const nextMedia = (() => {
+                if (!periodOpen || periodOpen.period > 2 || periodOpen.length !== 1200) return null;
+                const used = events.filter(e => e.type === 'media' && e.seq > periodOpen.seq).map(e => e.mark);
+                const lowest = used.length ? Math.min(...used) : 20;
+                return [16, 12, 8, 4].find(mk => mk < lowest && lastClock > (mk - 4) * 60) || null;
+            })();
+            const mediaTimeout = () => {
+                if (!canPlay) { needPeriod(); return; }
+                if (!nextMedia) { showToast('All media timeouts this half are already marked.'); return; }
+                const e = commit({ type: 'media', mark: nextMedia });
+                showToast(`Under-${nextMedia} media timeout marked.`, { label: 'Undo', run: () => deleteEvent(e.id) });
+            };
+            const [sheetBusy, setSheetBusy] = useState(false);
+            const downloadSutSheet = async () => {
+                setSheetBusy(true);
+                try { await window.SutSheet.download({ sut, info: game.info, opponent, date: game.date }); }
+                catch (err) { showToast(`Couldn't make the SUT sheet: ${err.message}`); }
+                setSheetBusy(false);
             };
             const describe = (e) => {
                 const who = (id) => (id === undefined || id === null ? '' : last(id));
@@ -534,6 +557,7 @@
                     case 'expired': return `Time expired on ${e.team === 'vt' ? 'VT' : opponent}'s possession`;
                     case 'foul': return 'Foul on the floor';
                     case 'garbage': return `${C.formatSeconds(e.clock)} Garbage time starts`;
+                    case 'media': return `Under-${e.mark} media timeout`;
                     case 'score_reset': return 'Scoreboard reset to 0–0';
                     case 'adjust': return `Score correction: ${e.team === 'vt' ? 'VT' : opponent} ${e.pts > 0 ? '+' : ''}${e.pts}`;
                     default: return e.type;
@@ -611,6 +635,7 @@
                     if (k === 'g') { simple({ type: 'to', team: 'opp', poss: 'opp' }); return; }
                     if (k === 'y') { unknownPoss('vt'); return; }
                     if (k === 'h') { unknownPoss('opp'); return; }
+                    if (k === 'j') { mediaTimeout(); return; }
                 };
                 window.addEventListener('keydown', onKey);
                 return () => window.removeEventListener('keydown', onKey);
@@ -739,6 +764,7 @@
                         </span>
                         {started && <button className="btn bg-amber-100 text-amber-900 shrink-0" onClick={() => setModal({ kind: 'review' })}>Review{reviewCount ? ` (${reviewCount})` : ''}</button>}
                         {started && <button className="btn bg-gray-100 text-gray-800 shrink-0" onClick={() => setModal({ kind: 'log' })}>Log</button>}
+                        {ended && <button className="btn bg-gray-800 text-white shrink-0" onClick={downloadSutSheet} disabled={sheetBusy}>{sheetBusy ? 'Making PDF…' : 'SUT sheet (PDF)'}</button>}
                         {live && periodOpen && <button className="btn bg-gray-100 text-gray-800 shrink-0" onClick={() => setModal({ kind: 'garbage', clock: '' })} disabled={events.some(e => e.type === 'garbage')}>Garbage time</button>}
                         {live && periodOpen && <button className="btn bg-purple-600 text-white shrink-0 truncate" style={{ maxWidth: 170 }} title={`End ${periodOpen.label}`} onClick={() => setModal({ kind: 'endPeriod', clock: '0:00' })}>End {periodOpen.label}</button>}
                         {live && !periodOpen && <button className="btn bg-purple-600 text-white shrink-0" onClick={openNextPeriod}>Start next period</button>}
@@ -809,7 +835,10 @@
                                         </div>
                                     </div>
                                     <div>
-                                        <h3 className="font-semibold mb-2 flex items-center gap-2"><TeamLogo name={opponent} size={24} /> {opponent}</h3>
+                                        <div className="flex flex-wrap items-center justify-between gap-x-4 mb-2">
+                                            <h3 className="font-semibold flex items-center gap-2"><TeamLogo name={opponent} size={24} /> {opponent}</h3>
+                                            <SutTracker sut={sut} info={game.info} darkMode={false} />
+                                        </div>
                                         <div className="flex flex-wrap gap-2">
                                             <button className="btn bg-blue-600 text-white" onClick={() => oppMade(2)} disabled={!canPlay}>Made 2<Key k="W" /></button>
                                             <button className="btn bg-blue-600 text-white" onClick={() => oppMade(3)} disabled={!canPlay}>Made 3<Key k="E" /></button>
@@ -823,6 +852,7 @@
                                     <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-200">
                                         <button className="btn bg-gray-100 text-gray-800" onClick={didntHappen} disabled={!live}>Didn't happen<Key k="U" /></button>
                                         <button className="btn bg-gray-100 text-gray-800" onClick={undoLast} disabled={!events.length}>Undo last<Key k="Ctrl+Z" /></button>
+                                        <button className="btn bg-gray-100 text-gray-800" onClick={mediaTimeout} disabled={!canPlay || !nextMedia} title="Marks the media timeout for the SUT sheet.">Media timeout{nextMedia ? ` (${nextMedia})` : ''}<Key k="J" /></button>
                                         <button className="btn bg-gray-100 text-gray-800" onClick={() => setModal({ kind: 'adjust' })} disabled={!started}>Fix score</button>
                                         {sched?.exhibition && (
                                             <button className="btn bg-gray-100 text-gray-800" disabled={!live} onClick={() => {

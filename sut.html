@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VT Basketball SUT Sheet</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module" src="firebase.js"></script>
+    <script src="config.js"></script>
+    <script src="lineup-core.js"></script>
+    <script src="play-log.js"></script>
+    <script src="sut-sheet.js"></script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+    <script type="text/babel" src="ui.jsx"></script>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+        const C = window.LineupCore;
+        const CFG = window.VT_CONFIG;
+        const { PageHeader, Select, SutTracker } = window.UI;
+
+        const SutPage = () => {
+            const [darkMode, setDarkMode] = useState(true);
+            const [allInfo, setAllInfo] = useState(null);
+            const [date, setDate] = useState((location.hash || '').slice(1));
+            const [events, setEvents] = useState(null);
+            const [busy, setBusy] = useState(false);
+
+            useEffect(() => {
+                let unsub;
+                C.db().then(db => { unsub = db.watch('game-info', v => setAllInfo(v || {})); });
+                return () => unsub && unsub();
+            }, []);
+            const games = useMemo(() => CFG.allGames().filter(g => allInfo?.[g.date]?.started && allInfo[g.date].format === 2), [allInfo]);
+            const selected = games.some(g => g.date === date) ? date : games[games.length - 1]?.date;
+            useEffect(() => {
+                setEvents(null);
+                if (!selected) return;
+                history.replaceState(null, '', `#${selected}`);
+                let unsub;
+                C.db().then(db => { unsub = db.watch(`events/${selected}`, v => setEvents(v || {})); });
+                return () => unsub && unsub();
+            }, [selected]);
+
+            const info = allInfo?.[selected];
+            const opponent = CFG.findGame(selected)?.opponent || info?.opponent || 'Opponent';
+            const sut = useMemo(() => C.sutTracker(events), [events]);
+            const opts = { sut, info, opponent, date: selected };
+            const download = async () => {
+                setBusy(true);
+                try { await window.SutSheet.download(opts); } catch (err) { alert(`Couldn't make the PDF: ${err.message}`); }
+                setBusy(false);
+            };
+            const textMain = darkMode ? 'text-white' : 'text-gray-900';
+            return (
+                <div className={`min-h-screen ${darkMode ? 'bg-gray-900' : 'bg-gray-100'}`}>
+                    <PageHeader title="SUT Sheet" current="sut.html" darkMode={darkMode} setDarkMode={setDarkMode}>
+                        <div className="flex flex-wrap justify-end items-center gap-4">
+                            <Select value={selected || ''} onChange={setDate} darkMode={darkMode}>
+                                {games.map(g => <option key={g.date} value={g.date}>{g.displayName}{g.exhibition ? ' (exh)' : ''}</option>)}
+                            </Select>
+                            {events && <button onClick={download} disabled={busy} className="px-4 py-2 rounded-md font-semibold bg-orange-600 text-white hover:bg-orange-700">{busy ? 'Making PDF…' : 'Download PDF'}</button>}
+                        </div>
+                    </PageHeader>
+                    {!events || !info ? <div className={`p-8 text-xl ${textMain}`}>{allInfo && !games.length ? 'No tracked games yet' : 'Loading…'}</div> : (
+                        <div className="p-4 grid gap-4">
+                            <SutTracker sut={sut} info={info} darkMode={darkMode} big />
+                            <div className="overflow-x-auto"><div className="bg-white shadow" style={{ width: 1056 }} dangerouslySetInnerHTML={{ __html: window.SutSheet.svg(opts) }} /></div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<SutPage />);
+    </script>
+</body>
+</html>

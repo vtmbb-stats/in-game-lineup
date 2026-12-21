@@ -12,7 +12,8 @@
         ['combinations.html', 'Combinations'],
         ['shots.html', 'Shot Charts'],
         ['usage.html', 'Usage'],
-        ['onoff.html', 'On/Off']
+        ['onoff.html', 'On/Off'],
+        ['sut.html', 'SUT Sheet']
     ];
 
     const Nav = ({ current, darkMode }) => (
@@ -289,6 +290,29 @@
             className={className} style={{ width: size, height: size, objectFit: 'contain', display: 'inline-block' }} />;
     };
 
+    // Live stop count: three dots toward the next SUT, stops in a row, and SUTs by period.
+    const SutTracker = ({ sut, info, darkMode, big = false }) => {
+        const sub = darkMode ? 'text-gray-400' : 'text-gray-600', main = darkMode ? 'text-white' : 'text-gray-900';
+        const dot = big ? 26 : 14;
+        const periods = Object.entries(sut.byPeriod);
+        return (
+            <div className={`flex flex-wrap items-center ${big ? 'gap-x-8 gap-y-3' : 'gap-x-4 gap-y-1 text-sm'}`} data-sut={`${sut.run}/${sut.total}`}>
+                <span className="flex items-center gap-2" title="Opponent possessions in a row with no points. Three in a row is a SUT.">
+                    <span className={sub}>Stops in a row</span>
+                    <b className={`${big ? 'text-4xl' : 'text-lg'} ${main} tabular-nums`}>{sut.run}</b>
+                    <span className="flex gap-1" aria-hidden="true">{[1, 2, 3].map(i => (
+                        <span key={i} style={{ width: dot, height: dot, borderRadius: '50%', border: '2px solid #16a34a', background: i <= sut.toward ? '#16a34a' : 'transparent' }}></span>
+                    ))}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                    <span className={sub}>SUTs</span>
+                    <b className={`${big ? 'text-4xl' : 'text-lg'} ${main} tabular-nums`}>{sut.total}</b>
+                    {periods.length > 1 && <span className={sub}>({periods.map(([p, n]) => `${C.periodLabelOf(info, +p)} ${n}`).join(' · ')})</span>}
+                </span>
+            </div>
+        );
+    };
+
     // Shot chart with make/miss counts. The player filter can be controlled by the page (player/onPlayer)
     // so it stays in sync with other tables, or left to manage itself.
     const ShotChart = ({ shots, roster, darkMode, player: playerProp, onPlayer, caption, showZones = true }) => {
@@ -520,5 +544,5 @@
     );
 
     window.UI = { Nav, DarkToggle, Toggle, Select, StatsTable, PlayerList, Warnings, useSort, useAvailability, LINEUP_COLUMNS, minutesText,
-        Court, ShotChart, ShotZones, UsageTable, TeamLogo, shotDepth, useSeasonGames, RangeFilters, collectSelected, PageHeader, Card };
+        Court, ShotChart, ShotZones, UsageTable, TeamLogo, SutTracker, shotDepth, useSeasonGames, RangeFilters, collectSelected, PageHeader, Card };
 })();

@@ -4,9 +4,9 @@
 //
 // Site files: network first (so updates show up when online), cached copy when offline.
 // Library files (pinned CDN versions): cached copy first.
-const CACHE = 'vtlt-v6';
-const SITE = ['./', 'index.html', 'live.html', 'game.html', 'display.html', 'combinations.html', 'shots.html', 'usage.html', 'onoff.html',
-    'config.js', 'lineup-core.js', 'play-log.js', 'ui.jsx', 'firebase.js', 'report-pdf.js'];
+const CACHE = 'vtlt-v7';
+const SITE = ['./', 'index.html', 'live.html', 'game.html', 'display.html', 'combinations.html', 'shots.html', 'usage.html', 'onoff.html', 'sut.html',
+    'config.js', 'lineup-core.js', 'play-log.js', 'ui.jsx', 'firebase.js', 'report-pdf.js', 'sut-sheet.js'];
 const LIBS = [
     'https://cdn.tailwindcss.com',
     'https://unpkg.com/react@18.3.1/umd/react.production.min.js',

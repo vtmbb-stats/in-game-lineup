@@ -25,6 +25,7 @@ Exhibitions switch on automatically until a regular-season game has been tracked
 |---|---|
 | `config.js` | **Rosters, schedules, default starters, sign-in switch.** The only file to edit for a new season. |
 | `play-log.js` | Engine for this season's game format: turns the play log into stints, possessions, shots, and usage. |
+| `sut-sheet.js`, `sut.html` | The filled-out SUT sheet (stops, SUTs, media timeouts) and its PDF. |
 | `lineup-core.js` | Lineup math shared by every page, plus last season's (old format) engine. |
 | `ui.jsx` | Shared React components (nav, tables, court, shot chart, usage table). |
 | `firebase.js` | Firebase connection (database + sign-in). |
