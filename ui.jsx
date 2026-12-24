@@ -297,7 +297,7 @@
         const periods = Object.entries(sut.byPeriod);
         return (
             <div className={`flex flex-wrap items-center ${big ? 'gap-x-8 gap-y-3' : 'gap-x-4 gap-y-1 text-sm'}`} data-sut={`${sut.run}/${sut.total}`}>
-                <span className="flex items-center gap-2" title="Opponent possessions in a row with no points. Three in a row is a SUT.">
+                <span className="flex items-center gap-2" title="Opponent possessions in a row with no points and no free throws. Three in a row is a SUT.">
                     <span className={sub}>Stops in a row</span>
                     <b className={`${big ? 'text-4xl' : 'text-lg'} ${main} tabular-nums`}>{sut.run}</b>
                     <span className="flex gap-1" aria-hidden="true">{[1, 2, 3].map(i => (

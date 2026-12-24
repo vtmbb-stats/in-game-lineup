@@ -103,7 +103,7 @@
             row(7, ['TOTALS', ...(start && end ? vals(start, end) : ['', '', '', ''])], true);
         });
         let fy = y + 188;
-        text(X0, fy, 'Circle = stop.  X through the box = opponent scored.  X below = missed shot.  Orange box = SUT.  Free throws: filled dot = made, open dot = missed.  F = fouled on the make.  VT and OPP = points since the previous row.', 8.5);
+        text(X0, fy, 'Circle = stop.  X through the box = opponent scored or went to the free-throw line.  X below = missed shot.  Orange box = SUT.  Free throws: filled dot = made, open dot = missed.  F = fouled on the make.  VT and OPP = points since the previous row.', 8.5);
         if (missing) text(X0, fy + 11, 'A blank timeout row was not marked during the game; its possessions and points are included in the next row.', 8.5);
         if (sut.list.length > 100) text(X0, fy + 22, `${sut.list.length - 100} possessions after number 100 are not drawn, but their SUTs are counted.`, 8.5);
         return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="SUT sheet">${o.join('')}</svg>`;

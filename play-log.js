@@ -208,8 +208,9 @@
     };
 
     /**
-     * Stops and SUTs. A stop = an opponent possession that ends with no points (defensive rebound, turnover,
-     * ball out of bounds to VT, time expired). Three stops in a row = one SUT, then the count toward the next
+     * Stops and SUTs. A stop = an opponent possession that ends with no points and no free throws attempted
+     * (defensive rebound, turnover, ball out of bounds to VT, time expired). Sending them to the line is never a
+     * stop, even when they miss every free throw. Three stops in a row = one SUT, then the count toward the next
      * one starts over (six straight stops = two SUTs). Runs start fresh each period.
      * A possession not seen, with no points entered, ends the run until it is filled in from Review.
      */
@@ -237,8 +238,9 @@
             if (e.poss !== 'opp') return;
             const pts = plays.reduce((a, p) => a + ptsOf(p), 0);
             const unseen = plays.some(p => p.type === 'unknown' && (p.pts === undefined || p.pts === null));
-            const stop = pts === 0 && !unseen;
-            const item = { n: list.length + 1, period, stop, unseen, pts, plays, sut: null };
+            const fta = plays.filter(p => p.type === 'ft').length;
+            const stop = pts === 0 && fta === 0 && !unseen;
+            const item = { n: list.length + 1, period, stop, unseen, pts, fta, plays, sut: null };
             list.push(item);
             plays = [];
             run = stop ? run + 1 : 0;
