@@ -217,6 +217,17 @@
                             if (cancelled) return;
                             const g = { date: selectedGame, info, events, version: 1, uploadedVersion: 1, updatedAt: info.lastUpdated || new Date().toISOString() };
                             store.save(selectedGame, g); setGame(g);
+                            return;
+                        }
+                        // A copy on this computer with nothing unsent: refresh its plays from the database, so fixes made
+                        // there (Review on another computer, corrections) show here and are never overwritten by an old copy.
+                        if (local?.info?.format === 2 && info?.format === 2 && local.version === local.uploadedVersion) {
+                            const events = await withTimeout(window.firebaseDb.read(`events/${selectedGame}`), 6000);
+                            if (cancelled || !events) return;
+                            const cur = store.load(selectedGame);
+                            if (!cur || cur.version !== local.version || cur.version !== cur.uploadedVersion) return; // edited meanwhile: keep it
+                            const g = { ...cur, events };
+                            store.save(selectedGame, g); setGame(g);
                         }
                     } catch { if (!cancelled) setRemoteInfo(null); }
                 })();
