@@ -183,7 +183,8 @@
     //   orientation: 'up' (basket at top), 'left' or 'right' (sideways, as seen from the sideline)
     //   depth: how many feet from the baseline to show (default the full 47)
     // onPick(x, y) makes it clickable. shots: [{ x, y, made, key?, title? }]. marker: { x, y } for a pending click.
-    const Court = ({ shots = [], onPick, marker, darkMode, className = '', style = {}, orientation = 'up', depth = 47 }) => {
+    // underlay: drawn on the floor under the lines (zone shading); overlay: drawn on top of everything (labels).
+    const Court = ({ shots = [], onPick, marker, darkMode, className = '', style = {}, orientation = 'up', depth = 47, underlay = null, overlay = null }) => {
         const ref = React.useRef(null);
         const groupRef = React.useRef(null);
         const line = darkMode ? '#9a968f' : '#6b6760';
@@ -226,6 +227,7 @@
                 <rect x="0" y="0" width="50" height={H} fill={floor} />
                 {/* Lane: 12 ft wide to the outside of the lane lines; free-throw line's far edge 15 ft from the backboard face (19 ft from the end line) */}
                 <rect x="19" y="0" width="12" height="19" fill={paint} />
+                {underlay}
                 {/* Boundary lines (outside the playing court) */}
                 <rect x={-LW} y={-LW} width={50 + 2 * LW} height={LW} {...ink} />
                 <rect x={-LW} y="0" width={LW} height={H} {...ink} />
@@ -269,6 +271,7 @@
                     <circle cx={marker.x} cy={marker.y} r="1.1" strokeDasharray="0.5 0.35" />
                     <circle cx={marker.x} cy={marker.y} r="0.25" fill={darkMode ? '#f08a4b' : '#c64600'} stroke="none" />
                 </g>}
+                {overlay}
                 </g>
             </svg>
         );
@@ -313,6 +316,169 @@
         );
     };
 
+    // ---- Alternate shot-chart views: points per shot as color (blue below 1.0, gray at 1.0, red above) ----
+    const PPS_LO = 0.5, PPS_HI = 1.5;
+    const ppsColor = (pps, darkMode) => {
+        const mid = darkMode ? [0x38, 0x38, 0x38] : [0xef, 0xef, 0xef];
+        const cold = darkMode ? [0x33, 0x8c, 0xed] : [0x25, 0x7d, 0xe0];
+        const hot = darkMode ? [0xeb, 0x62, 0x63] : [0xec, 0x46, 0x47];
+        const t = Math.max(-1, Math.min(1, (pps - 1) / (PPS_HI - 1)));
+        const end = t < 0 ? cold : hot, k = Math.abs(t);
+        return `rgb(${mid.map((m, i) => Math.round(m + (end[i] - m) * k)).join(',')})`;
+    };
+    const fgLine = (r) => `${r.fgm}-${r.fga}${r.fga ? ` (${Math.round(100 * r.fgm / r.fga)}%), ${(r.pts / r.fga).toFixed(2)} pts/shot` : ''}`;
+
+    // Court zones split by side: the five table zones, with midrange and above-break threes split left / middle / right
+    // (30° either side of straight out from the basket) and corner threes left / right. Left = x < 25, facing the basket.
+    const SIDE_DEG = 30;
+    const sideOf = (s) => {
+        const B = C.BASKET || { x: 25, y: 5.25 };
+        const deg = Math.atan2(s.x - B.x, s.y - B.y) * 180 / Math.PI;
+        return deg < -SIDE_DEG ? 'Left' : deg > SIDE_DEG ? 'Right' : 'Middle';
+    };
+    const MAP_ZONES = [
+        // key, label, table zone, side, label spot (ft)
+        ['rim', 'At the rim', 'At the rim', null, [25, 2.9]],
+        ['paint', 'Paint', 'Paint', null, [25, 14.2]],
+        ['midL', 'Left midrange', 'Midrange', 'Left', [11.5, 11]],
+        ['midM', 'Middle midrange', 'Midrange', 'Middle', [25, 23.2]],
+        ['midR', 'Right midrange', 'Midrange', 'Right', [38.5, 11]],
+        ['c3L', 'Left corner 3', 'Corner 3', 'Left', [1.7, 6.5]],
+        ['c3R', 'Right corner 3', 'Corner 3', 'Right', [48.3, 6.5]],
+        ['abL', 'Left wing 3', 'Above-break 3', 'Left', [5.5, 23]],
+        ['abM', 'Top of the key 3', 'Above-break 3', 'Middle', [25, 32]],
+        ['abR', 'Right wing 3', 'Above-break 3', 'Right', [44.5, 23]],
+    ];
+    const mapZoneOf = (s) => {
+        const z = C.shotZone(s);
+        if (!z) return null;
+        if (z === 'Corner 3') return s.x < 25 ? 'c3L' : 'c3R';
+        const side = MAP_ZONES.find(m => m[2] === z && (m[3] === null || m[3] === sideOf(s)));
+        return side ? side[0] : null;
+    };
+
+    const zoneLayers = ({ id, shots, darkMode, depth, onInfo }) => {
+        const B = C.BASKET || { x: 25, y: 5.25 }, R3 = C.ARC_R, CX = C.CORNER_X;
+        const stats = Object.fromEntries(MAP_ZONES.map(m => [m[0], { fga: 0, fgm: 0, pts: 0 }]));
+        shots.forEach(s => { const k = mapZoneOf(s); if (!k) return; const r = stats[k]; r.fga++; if (s.made) { r.fgm++; r.pts += s.pts; } });
+        const cy = B.y + Math.sqrt(R3 * R3 - CX * CX);
+        const inside = `M ${B.x - CX} 0 L ${B.x - CX} ${cy} A ${R3} ${R3} 0 0 0 ${B.x + CX} ${cy} L ${B.x + CX} 0 Z`;
+        const far = 90, sn = Math.sin(SIDE_DEG * Math.PI / 180) * far, cs = Math.cos(SIDE_DEG * Math.PI / 180) * far;
+        const wedge = {
+            Left: `${B.x},${B.y} ${B.x - sn},${B.y + cs} -90,${B.y + cs} -90,-10 ${B.x},-10`,
+            Middle: `${B.x},${B.y} ${B.x - sn},${B.y + cs} ${B.x + sn},${B.y + cs}`,
+            Right: `${B.x},${B.y} ${B.x + sn},${B.y + cs} 140,${B.y + cs} 140,-10 ${B.x},-10`,
+        };
+        const fillFor = (k) => {
+            const r = stats[k];
+            return r.fga ? ppsColor(r.pts / r.fga, darkMode) : 'none';
+        };
+        const label = (m) => `${m[1]}: ${fgLine(stats[m[0]])}`;
+        const edge = darkMode ? '#1f2937' : '#ffffff';
+        const shape = (m, el) => <g key={m[0]} fill={fillFor(m[0])} fillOpacity="0.9" stroke={edge} strokeWidth="0.25" pointerEvents="all"
+            style={{ cursor: 'pointer' }} onClick={() => onInfo && onInfo(label(m))}><title>{label(m)}</title>{el}</g>;
+        const byKey = Object.fromEntries(MAP_ZONES.map(m => [m[0], m]));
+        const sides = ['Left', 'Middle', 'Right'];
+        const underlay = (
+            <g>
+                <defs>
+                    <clipPath id={`${id}-court`}><rect x="0" y="0" width="50" height={depth} /></clipPath>
+                    <clipPath id={`${id}-in`}><path d={inside} /></clipPath>
+                    {sides.map(sd => <clipPath key={sd} id={`${id}-${sd}`}><polygon points={wedge[sd]} /></clipPath>)}
+                </defs>
+                {/* Painted back to front: threes, corners, midrange (inside the arc), paint, rim */}
+                <g clipPath={`url(#${id}-court)`}>
+                    {sides.map(sd => <g key={sd} clipPath={`url(#${id}-${sd})`}>{shape(byKey[`ab${sd[0]}`], <rect x="-1" y="-1" width="52" height={depth + 2} />)}</g>)}
+                    {shape(byKey.c3L, <rect x="0" y="0" width={25 - CX} height={cy + 4} />)}
+                    {shape(byKey.c3R, <rect x={25 + CX} y="0" width={25 - CX} height={cy + 4} />)}
+                    {sides.map(sd => <g key={sd} clipPath={`url(#${id}-in)`}><g clipPath={`url(#${id}-${sd})`}>{shape(byKey[`mid${sd[0]}`], <rect x="-1" y="-1" width="52" height="40" />)}</g></g>)}
+                    {shape(byKey.paint, <rect x="19" y="0" width="12" height="19" />)}
+                    {shape(byKey.rim, <circle cx={B.x} cy={B.y} r="4.5" />)}
+                </g>
+            </g>
+        );
+        const ink = darkMode ? '#f3f4f6' : '#111827', halo = darkMode ? '#111827' : '#ffffff';
+        const narrow = (k) => k === 'c3L' || k === 'c3R';
+        const overlay = (
+            <g style={{ pointerEvents: 'none', userSelect: 'none' }} fontFamily="Arial, sans-serif" textAnchor="middle"
+                fill={ink} stroke={halo} strokeWidth="0.35" paintOrder="stroke" strokeLinejoin="round">
+                {MAP_ZONES.filter(m => m[4][1] <= depth - 1).map(m => {
+                    const r = stats[m[0]], [x, y] = m[4], fs = narrow(m[0]) ? 1.15 : 1.6;
+                    return (
+                        <g key={m[0]} opacity={r.fga ? 1 : 0.45}>
+                            <text x={x} y={y} fontSize={fs} fontWeight="700">{r.fgm}-{r.fga}</text>
+                            <text x={x} y={y + fs * 1.05} fontSize={fs * 0.8}>{r.fga ? `${Math.round(100 * r.fgm / r.fga)}%` : '—'}</text>
+                        </g>
+                    );
+                })}
+            </g>
+        );
+        return { underlay, overlay };
+    };
+
+    // Hex bins: one hexagon per spot on the floor, bigger for more shots, colored by points per shot there.
+    const HEX_R = 1.6;
+    const hexBins = (shots) => {
+        const w = Math.sqrt(3) * HEX_R, h = 1.5 * HEX_R;
+        const bins = new Map();
+        shots.forEach(s => {
+            const r0 = Math.round(s.y / h);
+            let best = null;
+            for (let r = r0 - 1; r <= r0 + 1; r++) {
+                const off = (r & 1) ? w / 2 : 0;
+                const c = Math.round((s.x - off) / w);
+                const cx = c * w + off, cy = r * h, d = Math.hypot(s.x - cx, s.y - cy);
+                if (!best || d < best.d) best = { d, key: `${r},${c}`, cx, cy };
+            }
+            const b = bins.get(best.key) || { cx: best.cx, cy: best.cy, fga: 0, fgm: 0, pts: 0 };
+            b.fga++; if (s.made) { b.fgm++; b.pts += s.pts; }
+            bins.set(best.key, b);
+        });
+        return [...bins.values()];
+    };
+    const HexLayer = ({ shots, darkMode, onInfo }) => {
+        const bins = hexBins(shots);
+        // Size against a busy spot (90th percentile), not the single busiest one, so the rim doesn't shrink everything else
+        const counts = bins.map(b => b.fga).sort((a, b) => a - b);
+        const max = Math.max(3, counts[Math.floor(counts.length * 0.9)] || 1);
+        const ring = darkMode ? '#1f2937' : '#ffffff';
+        const hex = (cx, cy, r) => [0, 1, 2, 3, 4, 5].map(i => {
+            const a = (60 * i - 30) * Math.PI / 180;
+            return `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`;
+        }).join(' ');
+        // Biggest first so small hexes are never hidden under big ones
+        return (
+            <g>
+                {[...bins].sort((a, b) => b.fga - a.fga).map(b => {
+                    const size = HEX_R * Math.min(1, 0.35 + 0.65 * Math.sqrt(b.fga / max));
+                    return (
+                        <polygon key={`${b.cx},${b.cy}`} points={hex(b.cx, b.cy, size)} fill={ppsColor(b.pts / b.fga, darkMode)}
+                            stroke={ring} strokeWidth="0.15" style={{ cursor: 'pointer' }} onClick={() => onInfo && onInfo(`This spot: ${fgLine(b)}`)}>
+                            <title>{fgLine(b)}</title>
+                        </polygon>
+                    );
+                })}
+            </g>
+        );
+    };
+
+    const PpsLegend = ({ darkMode, sizeNote }) => {
+        const stops = [0, 0.25, 0.5, 0.75, 1].map(t => PPS_LO + t * (PPS_HI - PPS_LO));
+        return (
+            <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-xs mt-2 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                <span className="flex items-center gap-2">
+                    <span>Points per shot</span>
+                    <span className="tabular-nums">{PPS_LO.toFixed(1)}</span>
+                    <span style={{ display: 'inline-block', width: 110, height: 10, borderRadius: 3,
+                        background: `linear-gradient(to right, ${stops.map(v => ppsColor(v, darkMode)).join(', ')})` }}></span>
+                    <span className="tabular-nums">{PPS_HI.toFixed(1)}+</span>
+                </span>
+                <span>Blue is below 1 point per shot, red is above.</span>
+                {sizeNote && <span>Bigger hexagon = more shots from that spot.</span>}
+            </div>
+        );
+    };
+
     // Shot chart with make/miss counts. The player filter can be controlled by the page (player/onPlayer)
     // so it stays in sync with other tables, or left to manage itself.
     const ShotChart = ({ shots, roster, darkMode, player: playerProp, onPlayer, caption, showZones = true }) => {
@@ -328,9 +494,24 @@
         const shooters = roster.filter(p => shots.some(s => s.shooter === p.id) || (player !== 'all' && +player === p.id));
         const name = (id) => roster.find(p => p.id === id)?.name || `#${id}`;
         const sub = darkMode ? 'text-gray-400' : 'text-gray-600';
+        // View: every shot, hot spots (hex bins), or shaded zones. Remembered on this computer.
+        const [view, setViewState] = React.useState(() => { try { return localStorage.getItem('vt-shotchart-view') || 'shots'; } catch (e) { return 'shots'; } });
+        const setView = (v) => { setViewState(v); try { localStorage.setItem('vt-shotchart-view', v); } catch (e) { /* private mode */ } };
+        const zoneId = React.useMemo(() => `zc${Math.random().toString(36).slice(2, 8)}`, []);
+        const depth = shotDepth(placed);
+        const [info, setInfo] = React.useState('');
+        React.useEffect(() => setInfo(''), [view, player, shots.length]);
+        const zl = view === 'zones' ? zoneLayers({ id: zoneId, shots: placed, darkMode, depth, onInfo: setInfo }) : null;
+        const VIEWS = [['shots', 'Every shot'], ['hex', 'Hot spots'], ['zones', 'Zones']];
         return (
             <div className="grid gap-3">
                 <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <div className={`inline-flex rounded-lg overflow-hidden border ${darkMode ? 'border-gray-600' : 'border-gray-300'}`} role="group" aria-label="Shot chart view">
+                        {VIEWS.map(([k, label]) => (
+                            <button key={k} onClick={() => setView(k)} aria-pressed={view === k}
+                                className={`px-3 py-1 ${view === k ? (darkMode ? 'bg-orange-700 text-white' : 'bg-orange-600 text-white') : (darkMode ? 'text-gray-200 hover:bg-gray-700' : 'text-gray-700 hover:bg-gray-100')}`}>{label}</button>
+                        ))}
+                    </div>
                     <Select value={player} onChange={setPlayer} darkMode={darkMode}>
                         <option value="all">All players</option>
                         {shooters.map(p => <option key={p.id} value={p.id}>#{p.id} {p.name}</option>)}
@@ -344,11 +525,22 @@
                 {/* Chart and zone table side by side when there's room; the zones drop below on narrow cards. */}
                 <div className="flex flex-wrap gap-4 items-start">
                     <div style={{ flex: '1 1 340px', maxWidth: 560 }}>
-                        <Court darkMode={darkMode} depth={shotDepth(placed)} shots={placed.map(s => ({ ...s, key: s.id + (s.date || ''), title: `${name(s.shooter)}: ${s.made ? 'made' : 'missed'} ${s.pts}${s.opponent ? ` vs ${s.opponent}` : ''}` }))} />
-                        <div className={`flex gap-4 text-xs mt-2 ${sub}`}>
-                            <span><span style={{ color: darkMode ? '#34c27a' : '#15913f' }}>○</span> Make</span>
-                            <span><span style={{ color: darkMode ? '#e66767' : '#e34948' }}>✕</span> Miss</span>
-                        </div>
+                        {view === 'shots' && <>
+                            <Court darkMode={darkMode} depth={depth} shots={placed.map(s => ({ ...s, key: s.id + (s.date || ''), title: `${name(s.shooter)}: ${s.made ? 'made' : 'missed'} ${s.pts}${s.opponent ? ` vs ${s.opponent}` : ''}` }))} />
+                            <div className={`flex gap-4 text-xs mt-2 ${sub}`}>
+                                <span><span style={{ color: darkMode ? '#34c27a' : '#15913f' }}>○</span> Make</span>
+                                <span><span style={{ color: darkMode ? '#e66767' : '#e34948' }}>✕</span> Miss</span>
+                            </div>
+                        </>}
+                        {view === 'hex' && <>
+                            <Court darkMode={darkMode} depth={depth} underlay={<HexLayer shots={placed} darkMode={darkMode} onInfo={setInfo} />} />
+                            <PpsLegend darkMode={darkMode} sizeNote />
+                        </>}
+                        {view === 'zones' && <>
+                            <Court darkMode={darkMode} depth={depth} underlay={zl.underlay} overlay={zl.overlay} />
+                            <PpsLegend darkMode={darkMode} />
+                        </>}
+                        {view !== 'shots' && <div className={`text-sm mt-1 ${info ? (darkMode ? 'text-white' : 'text-gray-900') : sub}`}>{info || `Tap a ${view === 'hex' ? 'hexagon' : 'zone'} for its numbers.`}</div>}
                     </div>
                     {showZones && <div style={{ flex: '1 1 320px', minWidth: 0 }}><ShotZones shots={shown} darkMode={darkMode} /></div>}
                 </div>
