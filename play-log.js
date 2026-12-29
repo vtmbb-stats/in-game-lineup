@@ -217,12 +217,13 @@
     const sutTracker = (rawEvents) => {
         const list = [], byPeriod = {}, media = [], ends = [];
         const score = { vt: 0, opp: 0 };
+        const poss = { vt: 0, opp: 0 };   // possessions finished so far, whole game
         let period = 0, run = 0, total = 0, plays = [], last = null;
         const ptsOf = (e) => (e.type === 'shot' && e.made ? e.pts : e.type === 'ft' && e.made ? 1 : e.type === 'unknown' ? e.pts || 0 : 0);
         sortEvents(rawEvents).forEach(e => {
             if (e.type === 'period_start') { period = e.period; run = 0; plays = []; last = null; byPeriod[period] = 0; return; }
-            if (e.type === 'period_end') { ends.push({ period, after: list.length, score: { ...score } }); return; }
-            if (e.type === 'media') { media.push({ period, mark: e.mark, after: list.length, score: { ...score } }); return; }
+            if (e.type === 'period_end') { ends.push({ period, after: list.length, score: { ...score }, poss: { ...poss } }); return; }
+            if (e.type === 'media') { media.push({ period, mark: e.mark, after: list.length, score: { ...score }, poss: { ...poss } }); return; }
             if (e.type === 'score_reset') { score.vt = 0; score.opp = 0; return; }
             if (e.type === 'adjust') { score[e.team] += e.pts; return; }
             if (!['shot', 'ft', 'to', 'expired', 'unknown'].includes(e.type)) return;
@@ -235,6 +236,7 @@
             }
             if (!ended) return;
             last = e.poss;
+            if (e.poss === 'vt' || e.poss === 'opp') poss[e.poss]++;
             if (e.poss !== 'opp') return;
             const pts = plays.reduce((a, p) => a + ptsOf(p), 0);
             const unseen = plays.some(p => p.type === 'unknown' && (p.pts === undefined || p.pts === null));
@@ -249,7 +251,7 @@
                 list.slice(-3).forEach(p => { p.sut = total; });
             }
         });
-        return { list, byPeriod, total, run, toward: run ? ((run - 1) % 3) + 1 : 0, media, ends };
+        return { list, byPeriod, total, run, toward: run ? ((run - 1) % 3) + 1 : 0, media, ends, poss: { ...poss }, score: { ...score } };
     };
 
     // Works for both formats. raw = events (format 2) or lineup-changes (format 1).

@@ -646,7 +646,8 @@
                     if (k === 'g') { simple({ type: 'to', team: 'opp', poss: 'opp' }); return; }
                     if (k === 'y') { unknownPoss('vt'); return; }
                     if (k === 'h') { unknownPoss('opp'); return; }
-                    if (k === 'j') { mediaTimeout(); return; }
+                    // M marks a media timeout, unless an entry is waiting for made/missed (there M = made)
+                    if ((k === 'm' || k === 'j') && (!f || f.k === 'afterMake' || f.k === 'afterUnknown')) { mediaTimeout(); return; }
                 };
                 window.addEventListener('keydown', onKey);
                 return () => window.removeEventListener('keydown', onKey);
@@ -863,7 +864,7 @@
                                     <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-200">
                                         <button className="btn bg-gray-100 text-gray-800" onClick={didntHappen} disabled={!live}>Didn't happen<Key k="U" /></button>
                                         <button className="btn bg-gray-100 text-gray-800" onClick={undoLast} disabled={!events.length}>Undo last<Key k="Ctrl+Z" /></button>
-                                        <button className="btn bg-gray-100 text-gray-800" onClick={mediaTimeout} disabled={!canPlay || !nextMedia} title="Marks the media timeout for the SUT sheet.">Media timeout{nextMedia ? ` (${nextMedia})` : ''}<Key k="J" /></button>
+                                        <button className="btn bg-gray-100 text-gray-800" onClick={mediaTimeout} disabled={!canPlay || !nextMedia} title="Marks the media timeout for the SUT sheet.">Media timeout{nextMedia ? ` (${nextMedia})` : ''}<Key k="M" /></button>
                                         <button className="btn bg-gray-100 text-gray-800" onClick={() => setModal({ kind: 'adjust' })} disabled={!started}>Fix score</button>
                                         {sched?.exhibition && (
                                             <button className="btn bg-gray-100 text-gray-800" disabled={!live} onClick={() => {

@@ -77,7 +77,9 @@
             text(x + half / 2, y + 37, [n === undefined ? '' : n, ...(p === 2 ? extra : [])].filter(v => v !== '').join('     '), 17, `${mid} ${bold}`);
         });
 
-        // Media timeout tables. POSS = opponent possessions and VT/OPP = points since the last mark; SCORE = VT-opponent.
+        // Media timeout tables. Each timeout row is the game so far at that timeout: POSS = VT possessions,
+        // SCORE = VT-opponent, VT PPP / OPP PPP = each team's points per possession (the opponent's from its own
+        // possession count, which isn't shown). TOTALS = that half only.
         const cols = [0, 78, 168, 268, 358, 448];
         let missing = false;
         [[X0, 'MEDIA TIMEOUTS - FIRST HALF', 1], [X2, 'MEDIA TIMEOUTS - SECOND HALF', 2]].forEach(([x, title, period]) => {
@@ -87,24 +89,30 @@
                 rect(x + cols[c], T + RH * i, cols[c + 1] - cols[c], RH, i % 2 === 0 && i < 7 ? '#f0f0f0' : 'none');
                 text(x + (cols[c] + cols[c + 1]) / 2, T + RH * i + 11.5, v, 10, `${mid} ${isBold || c === 0 ? bold : ''}`);
             });
-            row(1, ['', 'POSS', 'SCORE', 'VT', 'OPP'], true);
+            row(1, ['', 'POSS', 'SCORE', 'VT PPP', 'OPP PPP'], true);
             const before = sut.ends.find(e => e.period === period - 1);
             const start = period === 1 ? { after: 0, score: { vt: 0, opp: 0 } } : before;
             const end = sut.ends.find(e => e.period === period);
             const marks = sut.media.filter(m => m.period === period).concat(end ? [{ ...end, mark: 0 }] : []);
-            const vals = (a, b) => [b.after - a.after, `${b.score.vt}-${b.score.opp}`, b.score.vt - a.score.vt, b.score.opp - a.score.opp];
-            let prev = start;
+            const zero = { vt: 0, opp: 0 };
+            const ppp = (pts, n) => (n > 0 ? (pts / n).toFixed(2) : '-');
+            // From snapshot a (or the opening tip) to snapshot b
+            const vals = (a, b) => {
+                const s0 = a ? a.score : zero, p0 = a ? a.poss || zero : zero;
+                const pv = b.poss.vt - p0.vt, po = b.poss.opp - p0.opp;
+                return [pv, `${b.score.vt - s0.vt}-${b.score.opp - s0.opp}`, ppp(b.score.vt - s0.vt, pv), ppp(b.score.opp - s0.opp, po)];
+            };
             [16, 12, 8, 4, 0].forEach((mk, i) => {
-                const m = prev && marks.find(q => q.mark === mk);
-                if (!m && end) missing = true;
-                row(i + 2, [mk, ...(m ? vals(prev, m) : ['', '', '', ''])]);
-                if (m) prev = m;
+                const m = marks.find(q => q.mark === mk);
+                if (!m && end && mk) missing = true;
+                row(i + 2, [mk, ...(m && m.poss ? vals(null, m) : ['', '', '', ''])]);
             });
-            row(7, ['TOTALS', ...(start && end ? vals(start, end) : ['', '', '', ''])], true);
+            row(7, ['TOTALS', ...(start && end && end.poss ? vals(period === 1 ? null : start, end) : ['', '', '', ''])], true);
         });
         let fy = y + 188;
-        text(X0, fy, 'Circle = stop.  X through the box = opponent scored or went to the free-throw line.  X below = missed shot.  Orange box = SUT.  Free throws: filled dot = made, open dot = missed.  F = fouled on the make.  VT and OPP = points since the previous row.', 8.5);
-        if (missing) text(X0, fy + 11, 'A blank timeout row was not marked during the game; its possessions and points are included in the next row.', 8.5);
+        text(X0, fy, 'Circle = stop.  X through the box = opponent scored or went to the free-throw line.  X below = missed shot.  Orange box = SUT.  Free throws: filled dot = made, open dot = missed.  F = fouled on the make.', 8.5);
+        fy += 11; text(X0, fy, 'Media timeout rows show the whole game up to that timeout: POSS = VT possessions, SCORE = VT-opponent, PPP = points per possession for each team.  TOTALS = this half only.', 8.5);
+        if (missing) text(X0, fy + 11, 'A blank timeout row was not marked during the game.', 8.5);
         if (sut.list.length > 100) text(X0, fy + 22, `${sut.list.length - 100} possessions after number 100 are not drawn, but their SUTs are counted.`, 8.5);
         return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="SUT sheet">${o.join('')}</svg>`;
     };
