@@ -262,7 +262,9 @@
             const started = !!game?.info?.started;
             const ended = !!game?.info?.ended;
             const live = started && !ended;
-            const reviewCount = built ? built.review.unplacedSubs.length + built.review.unseenShots.length + built.review.unknownPoss.length : 0;
+            const mediaCount = (h) => h.missing.length + (h.ordered ? 0 : 1);
+            const reviewCount = built ? built.review.unplacedSubs.length + built.review.unseenShots.length + built.review.unknownPoss.length
+                + (built.review.media || []).reduce((a, h) => a + mediaCount(h), 0) : 0;
 
             // ----- persistence -----
             const mutate = (fn) => {
@@ -1034,7 +1036,8 @@
 
                     {modal?.kind === 'review' && built && (
                         <ReviewModal built={built} events={events} roster={roster} describe={describe} opponent={opponent} courtSide={courtSide}
-                            onClose={() => setModal(null)} patchEvent={patchEvent} placeSub={placeSub} changeShotValue={changeShotValue} resolveUnknown={resolveUnknown} />
+                            onClose={() => setModal(null)} patchEvent={patchEvent} placeSub={placeSub} changeShotValue={changeShotValue} resolveUnknown={resolveUnknown}
+                            commit={commit} deleteEvent={deleteEvent} />
                     )}
 
                     {modal?.kind === 'log' && built && (
@@ -1062,10 +1065,11 @@
         };
 
         // Lists everything that still needs attention: shots with no spot, subs with no placement.
-        const ReviewModal = ({ built, events, roster, describe, opponent, onClose, patchEvent, placeSub, changeShotValue, resolveUnknown, courtSide }) => {
+        const ReviewModal = ({ built, events, roster, describe, opponent, onClose, patchEvent, placeSub, changeShotValue, resolveUnknown, courtSide, commit, deleteEvent }) => {
             const [filling, setFilling] = useState(null);         // the unseen possession being filled in
             const [placingShot, setPlacingShot] = useState(null);
             const [placingSub, setPlacingSub] = useState(null);   // { sub, before, clock }
+            const [placingMedia, setPlacingMedia] = useState(null); // { half, mark, after }
             const [showMissed, setShowMissed] = useState(false);
             // Every shot with its period and the scoreboard right after it, for matching against the box score.
             const shotRows = useMemo(() => {
@@ -1080,6 +1084,9 @@
                 return rows;
             }, [events]);
             const unseen = built.review.unseenShots, unplaced = built.review.unplacedSubs, unknown = built.review.unknownPoss;
+            const mediaHalves = built.review.media || [];
+            // The last play logged before a media mark, so it can be found in the game script or video
+            const playBefore = (m) => { const i = events.findIndex(x => x.id === m.id); for (let j = i - 1; j >= 0; j--) if (events[j].type !== 'sub' && events[j].type !== 'media') return events[j]; return null; };
             const name = (id) => roster.find(p => p.id === id)?.name || `#${id}`;
             // Where to look in the game script or video: the period, the plays logged just before and after,
             // and the nearest subs with a known time on either side (all within the same period).
@@ -1140,6 +1147,34 @@
                     </Modal>
                 );
             }
+            if (placingMedia) {
+                const { half, mark } = placingMedia;
+                const end = events.findIndex((x, i) => x.seq > half.startSeq && (x.type === 'period_end' || x.type === 'period_start'));
+                const choices = events.filter((x, i) => x.seq > half.startSeq && (end < 0 || i < end) && x.type !== 'media');
+                const place = () => {
+                    const a = placingMedia.after, i = events.findIndex(x => x.id === a.id), next = events[i + 1];
+                    commit({ type: 'media', mark }, next ? (a.seq + next.seq) / 2 : a.seq + 1);
+                    setPlacingMedia(null);
+                };
+                return (
+                    <Modal title={`Place the under-${mark} media timeout (${half.label} half)`} onClose={() => setPlacingMedia(null)} wide>
+                        <p className="text-sm text-gray-600 mb-3">Pick the last play before the timeout. The SUT sheet counts possessions and the score up to that play.</p>
+                        <div className="max-h-80 overflow-y-auto border border-gray-200 rounded mb-4">
+                            {choices.map(e => (
+                                <label key={e.id} className={`flex gap-3 items-center px-3 py-2 text-sm border-b border-gray-100 cursor-pointer ${placingMedia.after?.id === e.id ? 'bg-green-50' : ''}`}>
+                                    <input type="radio" checked={placingMedia.after?.id === e.id} onChange={() => setPlacingMedia({ ...placingMedia, after: e })} />
+                                    {describe(e)}
+                                </label>
+                            ))}
+                        </div>
+                        <div className="flex gap-3">
+                            <div className="flex-1"></div>
+                            <button className="btn border border-gray-300" onClick={() => setPlacingMedia(null)}>Cancel</button>
+                            <button className="btn bg-green-600 text-white" disabled={!placingMedia.after} onClick={place}>Place timeout</button>
+                        </div>
+                    </Modal>
+                );
+            }
             if (placingSub) {
                 const { sub } = placingSub;
                 const before = events.filter(e => e.seq < sub.seq && e.type !== 'period_end');
@@ -1179,7 +1214,47 @@
             }
             return (
                 <Modal title="Review" onClose={onClose} wide>
-                    {!unseen.length && !unplaced.length && !unknown.length && <p className="text-green-700 font-medium">Nothing to review. Every shot has a spot, every sub is placed and every possession is filled in.</p>}
+                    {!unseen.length && !unplaced.length && !unknown.length && !mediaHalves.length && <p className="text-green-700 font-medium">Nothing to review. Every shot has a spot, every sub is placed and every possession is filled in.</p>}
+                    {mediaHalves.map(h => (
+                        <div key={h.period} className="mb-6">
+                            <h4 className="font-semibold mb-1">Media timeouts, {h.label} half</h4>
+                            <p className="text-xs text-gray-600 mb-2">
+                                {h.missing.length > 0 && <>Not marked: {h.missing.map(m => `under-${m}`).join(', ')}. Place each one after the last play before it. </>}
+                                {!h.ordered && <>The numbers below are out of order or repeat. If one was missed, the ones after it may have taken the wrong number; fix the numbers so they run 16, 12, 8, 4.</>}
+                            </p>
+                            <ul className="divide-y divide-gray-100 border border-gray-200 rounded">
+                                {h.marks.map(m => {
+                                    const b = playBefore(m);
+                                    return (
+                                        <li key={m.id} className="flex justify-between items-center gap-3 px-3 py-2 text-sm">
+                                            <div>Marked as
+                                                <select className="mx-2 border border-gray-300 rounded px-1 py-0.5" value={m.mark} onChange={(ev) => patchEvent(m.id, { mark: +ev.target.value })}>
+                                                    {[16, 12, 8, 4].map(n => <option key={n} value={n}>under-{n}</option>)}
+                                                </select>
+                                                <div className="text-xs text-gray-600 mt-1"><span className="font-semibold">Play before:</span> {b ? describe(b) : 'start of the half'}</div>
+                                                {h.suggest?.[m.id] && <div className="text-xs text-amber-700 mt-1">The clock was {C.formatSeconds(h.suggest[m.id].clock)} here, so this looks like the under-{h.suggest[m.id].mark}.{' '}
+                                                    <button className="underline" onClick={() => {
+                                                        // Fix this one, then step any later marks down so the half still runs 16, 12, 8, 4
+                                                        let prev = h.suggest[m.id].mark; patchEvent(m.id, { mark: prev });
+                                                        h.marks.slice(h.marks.indexOf(m) + 1).forEach(n => { if (n.mark >= prev) { prev = Math.max(4, prev - 4); patchEvent(n.id, { mark: prev }); } else prev = n.mark; });
+                                                    }}>Change it to under-{h.suggest[m.id].mark}{h.marks.indexOf(m) < h.marks.length - 1 ? ' and shift the later ones' : ''}</button></div>}
+                                            </div>
+                                            <button className="btn border border-gray-300 shrink-0" onClick={() => { if (window.confirm('Remove this media timeout mark?')) deleteEvent(m.id); }}>Remove</button>
+                                        </li>
+                                    );
+                                })}
+                                {h.missing.map(mk => (
+                                    <li key={'miss' + mk} className="flex justify-between items-center gap-3 px-3 py-2 text-sm text-amber-700">
+                                        <div>Under-{mk}: not marked</div>
+                                        <button className="btn bg-amber-600 text-white shrink-0" onClick={() => setPlacingMedia({ half: h, mark: mk, after: null })}>Place</button>
+                                    </li>
+                                ))}
+                            </ul>
+                            {!h.ordered && h.marks.length === 4 && (
+                                <button className="btn bg-amber-600 text-white mt-2" onClick={() => h.marks.forEach((m, k) => patchEvent(m.id, { mark: [16, 12, 8, 4][k] }))}>Renumber 16, 12, 8, 4 in order</button>
+                            )}
+                        </div>
+                    ))}
                     {unknown.length > 0 && (
                         <div className="mb-6">
                             <h4 className="font-semibold mb-2">Possessions to fill in ({unknown.length})</h4>

@@ -202,9 +202,49 @@
         if (review.unknownPoss.length) warnings.push(`${review.unknownPoss.length} ${review.unknownPoss.length > 1 ? 'possessions still need' : 'possession still needs'} an outcome filled in. Shooting and turnover numbers leave those out until then.`);
         if (review.unplacedSubs.length) warnings.push(`${review.unplacedSubs.length} ${review.unplacedSubs.length > 1 ? 'subs still need' : 'sub still needs'} to be placed. Lineup stats near an unplaced sub are approximate until it's placed.`);
 
+        review.media = mediaReview(events);
+
         // displayScore is what the scoreboard shows (restarts at each reset); score is the full running total.
         const displayScore = { vt: score.vt - resetAt.vt, opp: score.opp - resetAt.opp };
         return { segments, warnings, shots, score, displayScore, periodScores, possessions: poss, lineup, period, review, events };
+    };
+
+    /**
+     * Media timeouts to fix, for Review. Only checked once the game has at least one media mark (so games logged
+     * before marking started, and scrimmages, stay quiet). Per 20-minute half: a mark is missing once the half has
+     * ended or the last clock entered is past its window (under 16 is missing once the clock is under 12:00, and so on);
+     * the half is also flagged if its marks are not in order (16, 12, 8, 4 from first to last) or one repeats.
+     */
+    const mediaReview = (evs) => {
+        if (!evs.some(e => e.type === 'media')) return [];
+        const out = [];
+        evs.forEach((e, i) => {
+            if (e.type !== 'period_start' || e.period > 2 || e.length !== 1200) return;
+            let ended = false, last = 1200;
+            const marks = [], plays = [];
+            for (let j = i + 1; j < evs.length; j++) {
+                const x = evs[j];
+                if (x.type === 'period_start' || x.type === 'period_end') { ended = true; break; }
+                if (x.type === 'media') marks.push(x); else plays.push(x);
+                if (typeof x.clock === 'number') last = x.clock;
+            }
+            // The clock at each mark, when known: a sub entered during that stoppage (right after the mark, before the
+            // next play) gives the time; otherwise the last clock entered before it is an upper bound. A mark whose
+            // clock is already past its window has the wrong number; suggest the window the clock falls in.
+            const suggest = {};
+            marks.forEach(m => {
+                const k = evs.indexOf(m);
+                let clock = null;
+                for (let j = k + 1; j < evs.length && (evs[j].type === 'sub' || evs[j].type === 'media'); j++) if (typeof evs[j].clock === 'number') { clock = evs[j].clock; break; }
+                if (clock === null) for (let j = k - 1; j > i; j--) if (typeof evs[j].clock === 'number') { clock = evs[j].clock; break; }
+                if (clock !== null && clock < (m.mark - 4) * 60) suggest[m.id] = { clock, mark: [16, 12, 8, 4].find(mk => clock < mk * 60 && clock >= (mk - 4) * 60) || 4 };
+            });
+            const have = marks.map(m => (suggest[m.id] ? suggest[m.id].mark : m.mark));
+            const missing = [16, 12, 8, 4].filter(m => !have.includes(m) && (ended || last < (m - 4) * 60));
+            const ordered = !Object.keys(suggest).length && marks.every((m, k) => k === 0 || m.mark < marks[k - 1].mark);
+            if (missing.length || !ordered) out.push({ period: e.period, label: e.label || (e.period === 1 ? '1st' : '2nd'), startSeq: e.seq, marks, missing, ordered, suggest });
+        });
+        return out;
     };
 
     /**
@@ -261,7 +301,7 @@
             startingLineup: info?.startingLineup,
             current: opts.current ? opts.legacyCurrent : undefined
         });
-        return { ...legacy, shots: [], review: { unplacedSubs: [], unseenShots: [], unknownPoss: [] } };
+        return { ...legacy, shots: [], review: { unplacedSubs: [], unseenShots: [], unknownPoss: [], media: [] } };
     };
 
     const dataPath = (info, date) => (info?.format === 2 ? `events/${date}` : `lineup-changes/${date}`);

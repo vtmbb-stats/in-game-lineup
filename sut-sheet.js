@@ -64,11 +64,12 @@
             text(x + CELL, y - 13, label, 10, `${after % 25 === 0 ? 'text-anchor="end"' : mid} ${bold}`);
         };
         const lastEnd = sut.ends[sut.ends.length - 1];
-        sut.media.forEach(m => breakLine(m.after, `M${(20 - m.mark) / 4}`));
+        sut.media.forEach(m => breakLine(m.after, `U${m.mark}`));
         sut.ends.forEach(e => { if (e !== lastEnd || !info?.ended) breakLine(e.after, e.period === 1 ? 'HALF' : `END ${C.periodLabelOf(info, e.period)}`); });
 
         // SUT totals
-        const half = 12 * CELL, X2 = X0 + 13 * CELL, y = 592;
+        const cols = [0, 78, 168, 268, 358, 448];      // media timeout table columns
+        const half = cols[5], X2 = X0 + 13 * CELL, y = 592;
         const extra = Object.entries(sut.byPeriod).filter(([p]) => +p > 2).map(([p, n]) => `${C.periodLabelOf(info, +p)}: ${n}`);
         [[X0, 'SUTS - FIRST HALF', 1], [X2, 'SUTS - SECOND HALF', 2]].forEach(([x, title, p]) => {
             rect(x, y, half, 18, '#bfbfbf'); text(x + half / 2, y + 13, title, 11, `${mid} ${bold}`);
@@ -80,7 +81,6 @@
         // Media timeout tables. Each timeout row is the game so far at that timeout: POSS = VT possessions,
         // SCORE = VT-opponent, VT PPP / OPP PPP = each team's points per possession (the opponent's from its own
         // possession count, which isn't shown). TOTALS = that half only.
-        const cols = [0, 78, 168, 268, 358, 448];
         let missing = false;
         [[X0, 'MEDIA TIMEOUTS - FIRST HALF', 1], [X2, 'MEDIA TIMEOUTS - SECOND HALF', 2]].forEach(([x, title, period]) => {
             const T = y + 50, RH = 15.5, tw = cols[5];
@@ -105,7 +105,7 @@
             [16, 12, 8, 4, 0].forEach((mk, i) => {
                 const m = marks.find(q => q.mark === mk);
                 if (!m && end && mk) missing = true;
-                row(i + 2, [mk, ...(m && m.poss ? vals(null, m) : ['', '', '', ''])]);
+                row(i + 2, [mk ? `U${mk}` : 'END', ...(m && m.poss ? vals(null, m) : ['', '', '', ''])]);
             });
             row(7, ['TOTALS', ...(start && end && end.poss ? vals(period === 1 ? null : start, end) : ['', '', '', ''])], true);
         });
